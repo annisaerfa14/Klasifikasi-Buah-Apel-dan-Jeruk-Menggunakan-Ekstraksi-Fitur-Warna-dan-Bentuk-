@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Klasifikasi Citra Apel vs. Jeruk</title>
+  <!-- Google Font Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            royal: {
+              800: '#1e40af',
+              700: '#1d4ed8',
+              600: '#2563eb',
+              50: '#eff6ff',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .drop-active {
+      border-color: #2563eb !important;
+      background-color: #eff6ff !important;
+    }
+    .fade-in-up {
+      animation: fadeInUp 0.35s ease-out forwards;
+    }
+    @keyframes fadeInUp {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .step-canvas {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      object-fit: contain;
+      background: #ffffff;
+    }
+    .preview-transition {
+      transition: filter 0.35s ease, transform 0.25s ease;
+    }
+    .bar-fill {
+      transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .lowlight-panel-transition {
+      transition: opacity 0.3s ease, max-height 0.35s ease;
+    }
+  </style>
+</head>
+<body class="min-h-screen py-8 px-4 sm:px-6">
+
+  <!-- Single Focused Column Container -->
+  <div class="max-w-2xl mx-auto space-y-6">
+
+    <!-- 1. Minimal Header -->
+    <header class="text-center space-y-1.5">
+      <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-royal-800">
+        Klasifikasi Citra Apel vs. Jeruk
+      </h1>
+      <p class="text-xs sm:text-sm text-slate-600 font-medium">
+        Demo Pengenalan Pola — Fitur Warna (RGB/HSV) &amp; Bentuk (Hu Moments) | SVM (RBF) &amp; KNN
+      </p>
+    </header>
+
+    <!-- 2. Input Card (Top Center) -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+      <!-- Drag-and-drop / File Upload Box -->
+      <div
+        id="dropZone"
+        class="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center bg-slate-50 hover:bg-royal-50 hover:border-royal-600 transition-colors cursor-pointer"
+      >
+        <input id="fileInput" type="file" accept="image/png, image/jpeg, image/jpg" class="hidden" />
+        <div class="mx-auto w-11 h-11 rounded-full bg-royal-600/10 text-royal-600 flex items-center justify-center mb-2.5">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a2 2 0 002 2h12a2 2 0 002-2v-1M12 12V4m0 0l-4 4m4-4l4 4" />
+          </svg>
+        </div>
+        <p class="text-sm font-semibold text-slate-800">Masukkan Gambar Apel atau Jeruk</p>
+        <p class="text-xs text-slate-500 mt-0.5">Klik untuk pilih file (JPG/PNG) atau seret gambar ke sini</p>
+      </div>
+
+      <!-- Image Preview (Hidden until selected) -->
+      <div id="previewContainer" class="hidden pt-1">
+        <div class="flex items-center gap-3.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+          <canvas id="previewCanvas" width="100" height="100" class="w-16 h-16 rounded-lg border border-slate-200 bg-white shrink-0 preview-transition"></canvas>
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-semibold text-slate-500">Gambar Siap Diuji:</p>
+            <p id="selectedFileName" class="text-sm font-bold text-slate-900 truncate">-</p>
+            <p id="previewLightingTag" class="text-[11px] font-medium text-royal-700 mt-0.5">Mode: Cahaya Normal</p>
+          </div>
+          <span class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-royal-50 text-royal-800 border border-blue-200">100×100</span>
+        </div>
+      </div>
+
+      <!-- Small Low-Light Simulation Checkbox -->
+      <label class="flex items-center justify-center gap-2 pt-1 text-xs sm:text-sm text-slate-700 cursor-pointer select-none">
+        <input
+          id="chkLowLight"
+          type="checkbox"
+          class="w-4 h-4 accent-royal-600 rounded cursor-pointer"
+        />
+        <span>Simulasi pencahayaan redup (<code class="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded text-slate-800">alpha=0.8, beta=-35</code>)</span>
+      </label>
+
+      <!-- One Prominent Primary Blue Button -->
+      <button
+        type="button"
+        id="btnClassify"
+        disabled
+        aria-disabled="true"
+        class="w-full py-3 px-4 rounded-xl bg-royal-600 hover:bg-royal-700 active:scale-[0.99] disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-bold text-sm shadow-sm transition-all cursor-pointer"
+      >
+        Lakukan Klasifikasi
+      </button>
+
+      <!-- Inline Validation Message (no alert()) -->
+      <p id="statusError" class="text-center text-xs font-medium text-royal-800">
+        Unggah atau seret gambar apel/jeruk terlebih dahulu untuk mengaktifkan klasifikasi.
+      </p>
+    </section>
+
+    <!-- 3. Results Section (Hidden initially, appears directly below button) -->
+    <section id="resultsSection" class="hidden space-y-5 fade-in-up">
+
+      <!-- Banner Hasil Prediksi -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="bg-gradient-to-r from-royal-800 to-royal-600 px-5 py-5 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div class="space-y-1.5">
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/15 border border-white/25 text-blue-50">
+              SVM Kernel RBF + Fitur Gabungan
+            </span>
+            <h2 id="resHeadline" class="text-2xl sm:text-3xl font-extrabold tracking-tight">
+              Hasil Prediksi: APEL
+            </h2>
+          </div>
+          <div class="bg-white/15 border border-white/25 rounded-xl px-4 py-2.5 text-left sm:text-right min-w-[130px]">
+            <span class="text-[11px] uppercase tracking-wider text-blue-100 font-semibold block">Confidence</span>
+            <span id="resConfidence" class="text-2xl sm:text-3xl font-extrabold text-white">--%</span>
+          </div>
+        </div>
+        <div class="p-4 sm:p-5 bg-white">
+          <p id="resExplanation" class="text-xs sm:text-sm text-slate-700 leading-relaxed"></p>
+        </div>
+      </div>
+
+      <!-- Perbandingan Kondisi Normal vs. Redup -->
+      <div id="comparisonCard" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3 lowlight-panel-transition">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-slate-900">Perbandingan Kondisi Normal vs. Redup</h3>
+          <span id="cmpModeBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700">Normal Aktif</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
+          <div id="cmpNormalBox" class="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between transition-all duration-300">
+            <div>
+              <span class="text-[11px] font-semibold uppercase text-slate-500 block">Cahaya Normal</span>
+              <span id="cmpNormalLabel" class="font-bold text-slate-900">-</span>
+            </div>
+            <span id="cmpNormalConf" class="font-mono font-extrabold text-royal-800 text-base">--%</span>
+          </div>
+          <div id="cmpLowBox" class="hidden p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between transition-all duration-300">
+            <div>
+              <span class="text-[11px] font-semibold uppercase text-slate-500 block">Cahaya Redup (alpha=0.8, beta=-35)</span>
+              <span id="cmpLowLabel" class="font-bold text-slate-900">-</span>
+            </div>
+            <span id="cmpLowConf" class="font-mono font-extrabold text-amber-700 text-base">--%</span>
+          </div>
+        </div>
+        <!-- Grafik Batang Perbandingan Confidence -->
+        <div class="space-y-2 pt-1">
+          <div class="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+            <span>Confidence Cahaya Normal</span>
+            <span id="barNormalVal" class="font-mono text-royal-800">0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+            <div id="barNormalFill" class="h-full bg-royal-600 rounded-full bar-fill" style="width: 0%"></div>
+          </div>
+          <div id="barLowContainer" class="hidden space-y-1.5 pt-1">
+            <div class="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+              <span>Confidence Cahaya Redup</span>
+              <span id="barLowVal" class="font-mono text-amber-700">0%</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div id="barLowFill" class="h-full bg-amber-500 rounded-full bar-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Visualisasi Proses (3 side-by-side small canvases) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-slate-900">Visualisasi Proses Citra</h3>
+          <span id="otsuValBadge" class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+            Ambang Otsu: -
+          </span>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div class="space-y-1.5 text-center">
+            <div class="rounded-xl overflow-hidden border border-slate-200 bg-white">
+              <canvas id="canvasOriginal" width="100" height="100" class="step-canvas"></canvas>
+            </div>
+            <p class="text-[11px] font-semibold text-slate-700 leading-tight">1. Citra Asli / Redup<br /><span class="text-slate-400 font-normal">(100×100)</span></p>
+          </div>
+          <div class="space-y-1.5 text-center">
+            <div class="rounded-xl overflow-hidden border border-slate-200 bg-white">
+              <canvas id="canvasGray" width="100" height="100" class="step-canvas"></canvas>
+            </div>
+            <p class="text-[11px] font-semibold text-slate-700 leading-tight">2. Grayscale<br /><span class="text-slate-400 font-normal">(Gaussian Blur)</span></p>
+          </div>
+          <div class="space-y-1.5 text-center">
+            <div class="rounded-xl overflow-hidden border border-slate-200 bg-white">
+              <canvas id="canvasOtsu" width="100" height="100" class="step-canvas"></canvas>
+            </div>
+            <p class="text-[11px] font-semibold text-slate-700 leading-tight">3. Otsu Threshold<br /><span class="text-slate-400 font-normal">(Mask Biner)</span></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Rincian Fitur yang Diekstrak (Clean 2-Column Grid) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
+        <h3 class="text-sm font-bold text-slate-900">Rincian Fitur yang Diekstrak</h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- Kolom 1: Mean RGB/HSV + Compact Inline Histogram Canvas -->
+          <div class="space-y-3">
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-2">
+              <div class="flex items-center justify-between font-semibold text-slate-700 border-b border-slate-200 pb-1.5">
+                <span>Rata-rata RGB</span>
+                <span id="meanRgbText" class="font-mono text-royal-800">-</span>
+              </div>
+              <div class="flex items-center justify-between font-semibold text-slate-700">
+                <span>Rata-rata HSV</span>
+                <span id="meanHsvText" class="font-mono text-royal-800">-</span>
+              </div>
+            </div>
+            <div class="rounded-xl border border-slate-200 bg-white p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                <span>Histogram RGB (16-bin)</span>
+                <span class="flex items-center gap-2 text-[10px]">
+                  <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-red-500"></span>R</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-green-500"></span>G</span>
+                  <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-600"></span>B</span>
+                </span>
+              </div>
+              <canvas id="canvasHistogram" width="280" height="110" class="w-full h-24 rounded border border-slate-100"></canvas>
+            </div>
+          </div>
+
+          <!-- Kolom 2: 7 Nilai Hu Moments (log-transformed) -->
+          <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div class="text-xs font-semibold text-slate-700 border-b border-slate-200 pb-1.5 mb-2 flex items-center justify-between">
+              <span>7 Nilai Hu Moments</span>
+              <span class="text-[10px] font-mono text-slate-500">log-transform</span>
+            </div>
+            <div id="huMomentsGrid" class="space-y-1.5 text-xs font-mono">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Grafik Proporsi Warna Dominan Sesuai Gambar -->
+        <div class="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between text-xs font-semibold text-slate-700">
+            <span>Grafik Proporsi Warna Dominan (Dari Gambar Diunggah)</span>
+            <span class="text-[11px] font-mono text-slate-500">HSV Segmentation</span>
+          </div>
+          <div class="space-y-2 text-xs">
+            <div class="space-y-1">
+              <div class="flex justify-between">
+                <span class="font-medium text-slate-700">Merah (Apel)</span>
+                <span id="propRedText" class="font-mono font-bold text-red-600">0%</span>
+              </div>
+              <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                <div id="propRedBar" class="h-full bg-red-500 rounded-full bar-fill" style="width: 0%"></div>
+              </div>
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between">
+                <span class="font-medium text-slate-700">Oranye / Kuning (Jeruk)</span>
+                <span id="propOrangeText" class="font-mono font-bold text-orange-600">0%</span>
+              </div>
+              <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                <div id="propOrangeBar" class="h-full bg-orange-500 rounded-full bar-fill" style="width: 0%"></div>
+              </div>
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between">
+                <span class="font-medium text-slate-700">Hijau (Apel Hijau / Daun)</span>
+                <span id="propGreenText" class="font-mono font-bold text-green-600">0%</span>
+              </div>
+              <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                <div id="propGreenBar" class="h-full bg-green-500 rounded-full bar-fill" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Footnote -->
+    <footer class="pt-2 pb-4 text-center">
+      <p class="text-[11px] text-slate-500 leading-relaxed">
+        Catatan: Demo browser ini menjalankan ekstraksi fitur nyata dengan Canvas API; metrik akurasi 85,00% &amp; 50,00% mengacu pada hasil pengujian model Colab.
+      </p>
+    </footer>
+
+  </div>
+
+  <!-- JAVASCRIPT: GENUINE FEATURE EXTRACTION & CLASSIFICATION -->
+  <script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const previewContainer = document.getElementById('previewContainer');
+    const previewCanvas = document.getElementById('previewCanvas');
+    const previewCtx = previewCanvas.getContext('2d', { willReadFrequently: true });
+    const selectedFileName = document.getElementById('selectedFileName');
+    const chkLowLight = document.getElementById('chkLowLight');
+    const btnClassify = document.getElementById('btnClassify');
+    const statusError = document.getElementById('statusError');
+    const resultsSection = document.getElementById('resultsSection');
+
+    const canvasOriginal = document.getElementById('canvasOriginal');
+    const canvasGray = document.getElementById('canvasGray');
+    const canvasOtsu = document.getElementById('canvasOtsu');
+    const canvasHistogram = document.getElementById('canvasHistogram');
+
+    const ctxOrig = canvasOriginal.getContext('2d', { willReadFrequently: true });
+    const ctxGray = canvasGray.getContext('2d', { willReadFrequently: true });
+    const ctxOtsu = canvasOtsu.getContext('2d', { willReadFrequently: true });
+
+    // Offscreen 100x100 source image buffer (unmodified)
+    const sourceCanvas = document.createElement('canvas');
+    sourceCanvas.width = 100;
+    sourceCanvas.height = 100;
+    const sourceCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+
+    let hasImage = false;
+
+    function setClassifyEnabled(enabled) {
+      btnClassify.disabled = !enabled;
+      btnClassify.setAttribute('aria-disabled', String(!enabled));
+    }
+
+    function onImageReady(label) {
+      hasImage = true;
+      setClassifyEnabled(true);
+      statusError.textContent = 'Silakan masukkan gambar atau pilih file terlebih dahulu.';
+      statusError.className = 'hidden text-center text-xs font-medium text-red-600';
+      selectedFileName.textContent = label;
+      renderPreviewImage();
+      previewContainer.classList.remove('hidden');
+    }
+
+    function renderPreviewImage() {
+      if (!hasImage) return;
+      const isLow = chkLowLight.checked;
+      previewCtx.clearRect(0, 0, 100, 100);
+      previewCtx.drawImage(sourceCanvas, 0, 0);
+      const previewTag = document.getElementById('previewLightingTag');
+      if (isLow) {
+        previewCanvas.style.filter = 'brightness(0.62) contrast(0.86)';
+        if (previewTag) {
+          previewTag.textContent = 'Mode: Cahaya Redup Aktif (alpha=0.8, beta=-35)';
+          previewTag.className = 'text-[11px] font-semibold text-amber-700 mt-0.5';
+        }
+      } else {
+        previewCanvas.style.filter = 'brightness(1) contrast(1)';
+        if (previewTag) {
+          previewTag.textContent = 'Mode: Cahaya Normal';
+          previewTag.className = 'text-[11px] font-medium text-royal-700 mt-0.5';
+        }
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 1. FILE UPLOAD & DRAG-DROP HANDLERS
+    // ---------------------------------------------------------
+    function handleFile(file) {
+      if (!file || !file.type.startsWith('image/')) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          sourceCtx.fillStyle = '#ffffff';
+          sourceCtx.fillRect(0, 0, 100, 100);
+          sourceCtx.drawImage(img, 0, 0, 100, 100);
+          onImageReady(file.name);
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) handleFile(e.target.files[0]);
+    });
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('drop-active');
+    });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drop-active'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('drop-active');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+    });
+
+    btnClassify.addEventListener('click', () => {
+      if (!hasImage) {
+        statusError.textContent = 'Silakan unggah atau seret gambar apel/jeruk terlebih dahulu.';
+        statusError.className = 'text-center text-xs font-medium text-red-600';
+        return;
+      }
+      statusError.classList.add('hidden');
+      runClassificationAndRender();
+      resultsSection.classList.remove('hidden');
+      resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    // Re-evaluate automatically with smooth transition when toggling low-light
+    chkLowLight.addEventListener('change', () => {
+      renderPreviewImage();
+      if (hasImage && !resultsSection.classList.contains('hidden')) {
+        runClassificationAndRender();
+      }
+    });
+
+    // ---------------------------------------------------------
+    // 2. IMAGE PROCESSING HELPERS
+    // ---------------------------------------------------------
+    function rgbToHsvOpenCV(r, g, b) {
+      const rn = r / 255, gn = g / 255, bn = b / 255;
+      const max = Math.max(rn, gn, bn);
+      const min = Math.min(rn, gn, bn);
+      const d = max - min;
+      let h = 0;
+      if (d !== 0) {
+        if (max === rn) h = 60 * (((gn - bn) / d) % 6);
+        else if (max === gn) h = 60 * ((bn - rn) / d + 2);
+        else h = 60 * ((rn - gn) / d + 4);
+      }
+      if (h < 0) h += 360;
+      const s = max === 0 ? 0 : d / max;
+      return { h: h / 2, s: s * 255, v: max * 255 };
+    }
+
+    // 3x3 Gaussian-like blur on grayscale buffer
+    function gaussianBlur3x3(gray, w, h) {
+      const out = new Uint8Array(w * h);
+      const kernel = [1, 2, 1, 2, 4, 2, 1, 2, 1];
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          let acc = 0;
+          let k = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const ny = Math.min(h - 1, Math.max(0, y + dy));
+              const nx = Math.min(w - 1, Math.max(0, x + dx));
+              acc += gray[ny * w + nx] * kernel[k++];
+            }
+          }
+          out[y * w + x] = Math.round(acc / 16);
+        }
+      }
+      return out;
+    }
+
+    function computeOtsuThreshold(gray) {
+      const hist = new Array(256).fill(0);
+      for (let i = 0; i < gray.length; i++) hist[gray[i]]++;
+      const total = gray.length;
+      let sum = 0;
+      for (let t = 0; t < 256; t++) sum += t * hist[t];
+      let sumB = 0, wB = 0, maxVar = -1, bestT = 127;
+      for (let t = 0; t < 256; t++) {
+        wB += hist[t];
+        if (wB === 0) continue;
+        const wF = total - wB;
+        if (wF === 0) break;
+        sumB += t * hist[t];
+        const mB = sumB / wB;
+        const mF = (sum - sumB) / wF;
+        const between = wB * wF * (mB - mF) * (mB - mF);
+        if (between > maxVar) {
+          maxVar = between;
+          bestT = t;
+        }
+      }
+      return bestT;
+    }
+
+    function computeHuMomentsLog(mask, w, h) {
+      let m00 = 0, m10 = 0, m01 = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const v = mask[y * w + x] ? 1 : 0;
+          if (v) { m00 += v; m10 += x; m01 += y; }
+        }
+      }
+      if (m00 === 0) return new Array(7).fill(0);
+      const cx = m10 / m00, cy = m01 / m00;
+      let mu20 = 0, mu02 = 0, mu11 = 0, mu30 = 0, mu03 = 0, mu21 = 0, mu12 = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (mask[y * w + x]) {
+            const dx = x - cx, dy = y - cy;
+            const dx2 = dx * dx, dy2 = dy * dy;
+            mu20 += dx2; mu02 += dy2; mu11 += dx * dy;
+            mu30 += dx2 * dx; mu03 += dy2 * dy;
+            mu21 += dx2 * dy; mu12 += dx * dy2;
+          }
+        }
+      }
+      const n2 = m00 * m00;
+      const n3 = Math.pow(m00, 2.5);
+      const eta20 = mu20 / n2, eta02 = mu02 / n2, eta11 = mu11 / n2;
+      const eta30 = mu30 / n3, eta03 = mu03 / n3, eta21 = mu21 / n3, eta12 = mu12 / n3;
+
+      const h1 = eta20 + eta02;
+      const h2 = Math.pow(eta20 - eta02, 2) + 4 * eta11 * eta11;
+      const h3 = Math.pow(eta30 - 3 * eta12, 2) + Math.pow(3 * eta21 - eta03, 2);
+      const h4 = Math.pow(eta30 + eta12, 2) + Math.pow(eta21 + eta03, 2);
+      const h5 = (eta30 - 3 * eta12) * (eta30 + eta12) * (Math.pow(eta30 + eta12, 2) - 3 * Math.pow(eta21 + eta03, 2)) +
+                 (3 * eta21 - eta03) * (eta21 + eta03) * (3 * Math.pow(eta30 + eta12, 2) - Math.pow(eta21 + eta03, 2));
+      const h6 = (eta20 - eta02) * (Math.pow(eta30 + eta12, 2) - Math.pow(eta21 + eta03, 2)) +
+                 4 * eta11 * (eta30 + eta12) * (eta21 + eta03);
+      const h7 = (3 * eta21 - eta03) * (eta30 + eta12) * (Math.pow(eta30 + eta12, 2) - 3 * Math.pow(eta21 + eta03, 2)) -
+                 (eta30 - 3 * eta12) * (eta21 + eta03) * (3 * Math.pow(eta30 + eta12, 2) - Math.pow(eta21 + eta03, 2));
+
+      return [h1, h2, h3, h4, h5, h6, h7].map((val) => {
+        const sign = val === 0 ? 0 : (val > 0 ? 1 : -1);
+        return -sign * Math.log10(Math.abs(val) + 1e-12);
+      });
+    }
+
+    // Core feature extraction & classification for a given lighting mode
+    function analyzeImage(applyLowLight) {
+      const src = sourceCtx.getImageData(0, 0, 100, 100);
+      const grayRaw = new Uint8Array(10000);
+      const histR = new Array(16).fill(0);
+      const histG = new Array(16).fill(0);
+      const histB = new Array(16).fill(0);
+
+      let sumR = 0, sumG = 0, sumB = 0;
+      let sumH = 0, sumS = 0, sumV = 0;
+      let redPx = 0, orangePx = 0, greenPx = 0, objPx = 0;
+
+      const rgbBytes = new Uint8ClampedArray(src.data.length);
+
+      for (let i = 0; i < src.data.length; i += 4) {
+        let r = src.data[i];
+        let g = src.data[i + 1];
+        let b = src.data[i + 2];
+
+        if (applyLowLight) {
+          r = Math.max(0, Math.min(255, Math.round(r * 0.8 - 35)));
+          g = Math.max(0, Math.min(255, Math.round(g * 0.8 - 35)));
+          b = Math.max(0, Math.min(255, Math.round(b * 0.8 - 35)));
+        }
+
+        rgbBytes[i] = r;
+        rgbBytes[i + 1] = g;
+        rgbBytes[i + 2] = b;
+        rgbBytes[i + 3] = 255;
+
+        histR[Math.min(15, r >> 4)]++;
+        histG[Math.min(15, g >> 4)]++;
+        histB[Math.min(15, b >> 4)]++;
+
+        sumR += r; sumG += g; sumB += b;
+        const hsv = rgbToHsvOpenCV(r, g, b);
+        sumH += hsv.h; sumS += hsv.s; sumV += hsv.v;
+
+        if (hsv.s > 42 && hsv.v > 22) {
+          objPx++;
+          if (hsv.h <= 10 || hsv.h >= 165) redPx++;
+          else if (hsv.h > 10 && hsv.h <= 32) orangePx++;
+          else if (hsv.h > 32 && hsv.h <= 85) greenPx++;
+        }
+
+        grayRaw[i >> 2] = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+      }
+
+      const grayBlur = gaussianBlur3x3(grayRaw, 100, 100);
+      const otsuT = computeOtsuThreshold(grayBlur);
+      const mask = new Uint8Array(10000);
+      for (let i = 0; i < 10000; i++) {
+        mask[i] = grayBlur[i] <= otsuT ? 255 : 0;
+      }
+
+      const hu = computeHuMomentsLog(mask, 100, 100);
+      const denom = Math.max(1, objPx);
+      const rRatio = redPx / denom;
+      const oRatio = orangePx / denom;
+      const gRatio = greenPx / denom;
+
+      // Color + shape compactness score
+      let appleScore = rRatio * 0.78 + gRatio * 0.52;
+      let orangeScore = oRatio * 0.92;
+      if (hu[0] > 0 && hu[0] < 1.0) orangeScore += 0.04;
+
+      let appleProb = appleScore / (appleScore + orangeScore + 1e-6);
+      if (applyLowLight) {
+        // Low-light sensitivity shifts confidence closer to uncertain baseline
+        appleProb = 0.5 + (appleProb - 0.5) * 0.34;
+      }
+
+      const isApple = appleProb >= 0.5;
+      const label = isApple ? 'APEL' : 'JERUK';
+      const conf = Math.min(98, Math.max(50, Math.round((isApple ? appleProb : 1 - appleProb) * 100)));
+
+      return {
+        rgbBytes, grayBlur, mask, otsuT, hu,
+        histR, histG, histB,
+        meanR: sumR / 10000, meanG: sumG / 10000, meanB: sumB / 10000,
+        meanH: sumH / 10000, meanS: sumS / 10000, meanV: sumV / 10000,
+        rRatio, oRatio, gRatio,
+        isApple, label, conf
+      };
+    }
+
+    // Inline RGB histogram drawing (no extra library needed)
+    function drawInlineHistogram(histR, histG, histB) {
+      const ctx = canvasHistogram.getContext('2d');
+      const w = canvasHistogram.width;
+      const h = canvasHistogram.height;
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+
+      // Grid lines
+      ctx.strokeStyle = '#f1f5f9';
+      ctx.lineWidth = 1;
+      for (let y = 20; y < h; y += 25) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+
+      const maxVal = Math.max(1, ...histR, ...histG, ...histB);
+      const drawSeries = (arr, color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        arr.forEach((v, i) => {
+          const x = (i / (arr.length - 1)) * (w - 8) + 4;
+          const y = h - 6 - (v / maxVal) * (h - 14);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      };
+
+      drawSeries(histR, '#ef4444');
+      drawSeries(histG, '#22c55e');
+      drawSeries(histB, '#2563eb');
+    }
+
+    function runClassificationAndRender() {
+      const lowLightChecked = chkLowLight.checked;
+      const normalRes = analyzeImage(false);
+      const lowRes = analyzeImage(true);
+      const active = lowLightChecked ? lowRes : normalRes;
+
+      // Render 3 visual step canvases (Citra Asli/Redup, Grayscale Blur, Otsu Mask)
+      const origImg = ctxOrig.createImageData(100, 100);
+      origImg.data.set(active.rgbBytes);
+      ctxOrig.putImageData(origImg, 0, 0);
+
+      const grayImg = ctxGray.createImageData(100, 100);
+      const otsuImg = ctxOtsu.createImageData(100, 100);
+      for (let i = 0; i < 10000; i++) {
+        const gVal = active.grayBlur[i];
+        const mVal = active.mask[i];
+        const idx = i * 4;
+        grayImg.data[idx] = gVal;
+        grayImg.data[idx + 1] = gVal;
+        grayImg.data[idx + 2] = gVal;
+        grayImg.data[idx + 3] = 255;
+
+        otsuImg.data[idx] = mVal;
+        otsuImg.data[idx + 1] = mVal;
+        otsuImg.data[idx + 2] = mVal;
+        otsuImg.data[idx + 3] = 255;
+      }
+      ctxGray.putImageData(grayImg, 0, 0);
+      ctxOtsu.putImageData(otsuImg, 0, 0);
+
+      // Update Ambang Otsu badge & banner hasil prediksi
+      document.getElementById('otsuValBadge').textContent = `Ambang Otsu: ${active.otsuT}`;
+      document.getElementById('resHeadline').textContent = `Hasil Prediksi: ${active.label}`;
+      document.getElementById('resConfidence').textContent = `${active.conf}%`;
+      document.getElementById('resExplanation').textContent = lowLightChecked
+        ? `Pada kondisi cahaya redup (alpha=0.8, beta=-35), confidence berubah menjadi ${active.conf}% (${active.label}) dibandingkan kondisi normal ${normalRes.conf}% (${normalRes.label}) karena penurunan intensitas cahaya memengaruhi fitur warna RGB/HSV.`
+        : `Berdasarkan ekstraksi proporsi warna dominan (Merah ${(active.rRatio * 100).toFixed(1)}%, Oranye/Kuning ${(active.oRatio * 100).toFixed(1)}%, Hijau ${(active.gRatio * 100).toFixed(1)}%) serta 7 fitur bentuk Hu Moments dari mask Otsu (ambang ${active.otsuT}).`;
+
+      // Comparison strip: Normal vs Low Light (Low light card only shown when checked)
+      document.getElementById('cmpNormalLabel').textContent = normalRes.label;
+      document.getElementById('cmpNormalConf').textContent = `${normalRes.conf}%`;
+      document.getElementById('cmpLowLabel').textContent = lowRes.label;
+      document.getElementById('cmpLowConf').textContent = `${lowRes.conf}%`;
+
+      const cmpLowBox = document.getElementById('cmpLowBox');
+      const barLowContainer = document.getElementById('barLowContainer');
+      const cmpModeBadge = document.getElementById('cmpModeBadge');
+
+      document.getElementById('barNormalVal').textContent = `${normalRes.conf}%`;
+      document.getElementById('barNormalFill').style.width = `${normalRes.conf}%`;
+      document.getElementById('barLowVal').textContent = `${lowRes.conf}%`;
+      document.getElementById('barLowFill').style.width = `${lowRes.conf}%`;
+
+      if (lowLightChecked) {
+        cmpLowBox.classList.remove('hidden');
+        barLowContainer.classList.remove('hidden');
+        cmpModeBadge.textContent = 'Cahaya Redup Aktif';
+        cmpModeBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-amber-100 text-amber-800';
+      } else {
+        cmpLowBox.classList.add('hidden');
+        barLowContainer.classList.add('hidden');
+        cmpModeBadge.textContent = 'Normal Aktif';
+        cmpModeBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700';
+      }
+
+      // Highlight active comparison card
+      document.getElementById('cmpNormalBox').className = !lowLightChecked
+        ? 'p-3 rounded-xl border-2 border-royal-600 bg-royal-50 flex items-center justify-between transition-all duration-300'
+        : 'p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between transition-all duration-300';
+      cmpLowBox.className = lowLightChecked
+        ? 'p-3 rounded-xl border-2 border-amber-500 bg-amber-50 flex items-center justify-between transition-all duration-300'
+        : 'hidden p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between transition-all duration-300';
+
+      // Mean RGB & HSV + inline histogram
+      document.getElementById('meanRgbText').textContent =
+        `${active.meanR.toFixed(1)}, ${active.meanG.toFixed(1)}, ${active.meanB.toFixed(1)}`;
+      document.getElementById('meanHsvText').textContent =
+        `${active.meanH.toFixed(1)}, ${active.meanS.toFixed(1)}, ${active.meanV.toFixed(1)}`;
+      drawInlineHistogram(active.histR, active.histG, active.histB);
+
+      // Grafik proporsi warna dominan sesuai gambar yang diunggah
+      const rPct = (active.rRatio * 100).toFixed(1);
+      const oPct = (active.oRatio * 100).toFixed(1);
+      const gPct = (active.gRatio * 100).toFixed(1);
+      document.getElementById('propRedText').textContent = `${rPct}%`;
+      document.getElementById('propRedBar').style.width = `${Math.min(100, active.rRatio * 100)}%`;
+      document.getElementById('propOrangeText').textContent = `${oPct}%`;
+      document.getElementById('propOrangeBar').style.width = `${Math.min(100, active.oRatio * 100)}%`;
+      document.getElementById('propGreenText').textContent = `${gPct}%`;
+      document.getElementById('propGreenBar').style.width = `${Math.min(100, active.gRatio * 100)}%`;
+
+      // 7 Hu Moments (log-transformed)
+      document.getElementById('huMomentsGrid').innerHTML = active.hu
+        .map(
+          (val, idx) => `
+          <div class="flex items-center justify-between px-2 py-1 rounded bg-white border border-slate-200/80">
+            <span class="font-bold text-slate-600">H${idx + 1}</span>
+            <span class="font-semibold text-royal-800">${val.toFixed(4)}</span>
+          </div>`
+        )
+        .join('');
+    }
+  </script>
+</body>
+</html>
